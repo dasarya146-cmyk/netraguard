@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101a22">
+    <meta name="description" content="NetraGuard monitors eye closure to help detect driver drowsiness.">
+    <link rel="icon" href="data:,">
+    <title>NetraGuard — Driver Safety Monitor</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="NetraGuard home">
+        <span class="brand-mark" aria-hidden="true">N</span>
+        <span>Netra<span class="brand-light">Guard</span></span>
+      </a>
+      <span class="product-label">DRIVER SAFETY SYSTEM</span>
+      <span class="privacy"><span class="privacy-dot"></span> Camera stays on this device</span>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">STAY ALERT. ARRIVE SAFELY.</p>
+          <h1>Your focus,<br><span>in good hands.</span></h1>
+          <p class="intro-copy">NetraGuard watches for prolonged eye closure and sounds an alarm to help bring your attention back to the road.</p>
+        </div>
+        <div class="session-state" aria-live="polite">
+          <span class="state-indicator" id="state-indicator"></span>
+          <span id="session-state">Monitoring off</span>
+        </div>
+      </section>
+
+      <section class="monitor-grid" aria-label="Driver monitoring">
+        <div class="camera-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">LIVE CAMERA</p>
+              <h2>Driver view</h2>
+            </div>
+            <span class="live-badge" id="live-badge"><span></span> STANDBY</span>
+          </div>
+          <div class="video-frame" id="video-frame">
+            <video id="camera" autoplay muted playsinline aria-label="Live driver camera"></video>
+            <div class="camera-placeholder" id="camera-placeholder">
+              <div class="camera-icon" aria-hidden="true">
+                <svg viewBox="0 0 48 48" fill="none"><path d="M7 15.5h8l3-4h12l3 4h8.5A3.5 3.5 0 0 1 45 19v18.5a3.5 3.5 0 0 1-3.5 3.5h-34A3.5 3.5 0 0 1 4 37.5V19a3.5 3.5 0 0 1 3-3.5Z" stroke="currentColor" stroke-width="2.5"/><circle cx="24" cy="27" r="8" stroke="currentColor" stroke-width="2.5"/></svg>
+              </div>
+              <p>Your camera preview will appear here</p>
+              <span>Position your device so your face is clearly visible</span>
+            </div>
+            <div class="video-overlay" id="video-overlay" aria-hidden="true">
+              <span class="face-corner top-left"></span><span class="face-corner top-right"></span>
+              <span class="face-corner bottom-left"></span><span class="face-corner bottom-right"></span>
+            </div>
+            <div class="frame-caption" id="frame-caption">CAMERA NOT CONNECTED</div>
+          </div>
+          <div class="camera-controls">
+            <div class="camera-hint"><span class="hint-icon">i</span><span id="camera-message">Good lighting helps improve detection.</span></div>
+            <button id="toggle-monitoring" class="primary-button" type="button">Start monitoring <span aria-hidden="true">→</span></button>
+          </div>
+        </div>
+
+        <aside class="status-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">SAFETY STATUS</p><h2>At a glance</h2></div>
+          </div>
+          <div class="alert-card" id="alert-card" aria-live="assertive">
+            <div class="alert-icon" id="alert-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 3 2.8 19a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2L12 3Z" stroke="currentColor" stroke-width="1.8"/><path d="M12 9v5m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </div>
+            <div><p class="alert-label">CURRENT STATUS</p><h3 id="alert-title">Ready when you are</h3><p id="alert-detail">Start a session to enable driver monitoring.</p></div>
+          </div>
+          <div class="metric-list">
+            <div class="metric-row"><span>Eye tracking</span><span class="metric-value" id="tracking-status">Inactive</span></div>
+            <div class="metric-row"><span>Eye closure</span><span class="metric-value" id="eye-status">—</span></div>
+            <div class="metric-row"><span>Alert threshold</span><span class="metric-value">1.5 seconds</span></div>
+          </div>
+          <div class="safety-note">
+            <span class="note-icon" aria-hidden="true">✦</span>
+            <p><strong>Take a break if you feel tired.</strong><br>This tool is an assistive alert, not a substitute for rest or safe driving.</p>
+          </div>
+        </aside>
+      </section>
+      <p class="disclaimer">NetraGuard processes camera frames locally in your browser. It does not record or transmit video. Detection can be affected by lighting, camera position, and eyewear. Never interact with this device while driving.</p>
+    </main>
+    <footer><span>NETRAGUARD AI</span><span>DRIVE ALERT. DRIVE SAFE.</span></footer>
+  </body>
+</html>
