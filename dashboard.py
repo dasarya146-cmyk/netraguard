@@ -17,6 +17,7 @@ import base64
 import csv
 import math
 import random
+import threading
 import time
 from collections import deque
 from datetime import datetime
@@ -31,6 +32,16 @@ except ImportError:
     pygame = None
 import streamlit as st
 import streamlit.components.v1 as components
+
+try:
+    import av
+    from streamlit_webrtc import RTCConfiguration, webrtc_streamer
+    HAS_WEBRTC = True
+except ImportError:
+    av = None
+    webrtc_streamer = None
+    RTCConfiguration = None
+    HAS_WEBRTC = False
 
 # ──────────────────────────────────────────────────────────────────────────────
 # STABLE MEDIAPIPE IMPORTS (NO ATTRIBUTE ERRORS)
@@ -805,7 +816,7 @@ def main():
 
     feed_source = st.sidebar.selectbox(
         "📹 Video Feed Source",
-        ["Hardware Webcam (Live 30 FPS)", "Virtual Driver Simulator (Demo)"],
+        ["Browser Webcam (WebRTC)", "Hardware Webcam (Live 30 FPS)", "Virtual Driver Simulator (Demo)"],
         index=0
     )
 
@@ -822,7 +833,7 @@ def main():
             ],
             index=0
         )
-    else:
+    elif "Hardware" in feed_source:
         cam_index = st.sidebar.number_input("Webcam Hardware Index", min_value=0, max_value=5, value=0, step=1)
 
     st.sidebar.markdown("### 🎯 Detection Thresholds")
@@ -941,6 +952,210 @@ def main():
 
     if not run_cam:
         cam_placeholder.info("⏸️ Camera engine paused. Toggle 'Activate Live Camera Engine' above to resume.")
+        return
+
+    # ──────────────────────────────────────────────────────────────────────────
+    # BROWSER WEBCAM (WEBRTC) MODE — PROMPTS BROWSER CAMERA PERMISSION
+    # ──────────────────────────────────────────────────────────────────────────
+    if "Browser Webcam" in feed_source:
+        if not HAS_WEBRTC:
+            cam_placeholder.error("`streamlit-webrtc` is not installed. Switch to Virtual Simulator or install `streamlit-webrtc`.")
+            return
+
+        if "webrtc_state" not in st.session_state:
+            st.session_state.webrtc_state = {
+                "lock": threading.Lock(),
+                "ear": 0.28,
+                "mar": 0.0,
+                "status": "SEARCHING",
+                "ear_counter": 0,
+                "mar_counter": 0,
+                "drowsy_active": False,
+                "yawn_active": False,
+                "new_drowsy": False,
+                "new_yawn": False,
+                "fps": 0.0,
+                "prev_t": time.perf_counter(),
+                "ear_history": deque([0.28] * 50, maxlen=50),
+                "face_mesh": mp_face_mesh.FaceMesh(
+                    max_num_faces=1,
+                    refine_landmarks=True,
+                    min_detection_confidence=0.50,
+                    min_tracking_confidence=0.50,
+                ),
+            }
+
+        wstate = st.session_state.webrtc_state
+        _ear_t = float(ear_threshold)
+        _ear_f = int(ear_consec_frames)
+        _mar_t = float(mar_threshold)
+        _mar_f = int(mar_consec_frames)
+
+        def video_frame_callback(frame):
+            img = frame.to_ndarray(format="bgr24")
+            img = cv2.flip(img, 1)
+            rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            with wstate["lock"]:
+                results = wstate["face_mesh"].process(rgb)
+                now_t = time.perf_counter()
+                dt = max(now_t - wstate["prev_t"], 1e-5)
+                wstate["prev_t"] = now_t
+                wstate["fps"] = 0.85 * wstate["fps"] + 0.15 * (1.0 / dt)
+
+                if results.multi_face_landmarks:
+                    lms = results.multi_face_landmarks[0].landmark
+                    ih, iw = img.shape[:2]
+                    l_ear = calculate_ear(lms, LEFT_EYE_IDX, iw, ih)
+                    r_ear = calculate_ear(lms, RIGHT_EYE_IDX, iw, ih)
+                    ear_v = (l_ear + r_ear) * 0.5
+                    mar_v = calculate_mar(lms, INNER_LIPS_IDX, iw, ih)
+
+                    if ear_v < _ear_t:
+                        wstate["ear_counter"] += 1
+                    else:
+                        wstate["ear_counter"] = 0
+                        wstate["drowsy_active"] = False
+
+                    if wstate["ear_counter"] >= _ear_f:
+                        if not wstate["drowsy_active"]:
+                            wstate["new_drowsy"] = True
+                        wstate["drowsy_active"] = True
+
+                    if mar_v > _mar_t:
+                        wstate["mar_counter"] += 1
+                    else:
+                        wstate["mar_counter"] = 0
+                        wstate["yawn_active"] = False
+
+                    if wstate["mar_counter"] >= _mar_f:
+                        if not wstate["yawn_active"]:
+                            wstate["new_yawn"] = True
+                        wstate["yawn_active"] = True
+
+                    if wstate["drowsy_active"]:
+                        st_txt = "DROWSY ALERT"
+                    elif wstate["yawn_active"]:
+                        st_txt = "WARNING: YAWNING"
+                    else:
+                        st_txt = "AWAKE"
+
+                    wstate["ear"] = ear_v
+                    wstate["mar"] = mar_v
+                    wstate["status"] = st_txt
+                    wstate["ear_history"].append(float(ear_v))
+                    draw_3d_head_pose_and_hud(
+                        img, lms, ear_v, mar_v, _ear_t, _mar_t,
+                        wstate["drowsy_active"], wstate["yawn_active"]
+                    )
+                else:
+                    wstate["status"] = "SEARCHING"
+                    wstate["ear_counter"] = max(0, wstate["ear_counter"] - 1)
+                    wstate["mar_counter"] = max(0, wstate["mar_counter"] - 1)
+                    wstate["drowsy_active"] = False
+                    wstate["yawn_active"] = False
+
+            return av.VideoFrame.from_ndarray(img, format="bgr24")
+
+        cam_placeholder.empty()
+        with col_video:
+            st.info("👇 Click **START** below and allow browser **Camera** permission to begin live detection.")
+            ctx = webrtc_streamer(
+                key="netraguard-webrtc",
+                video_frame_callback=video_frame_callback,
+                rtc_configuration=RTCConfiguration({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}),
+                media_stream_constraints={"video": True, "audio": False},
+                async_processing=True,
+            )
+
+        last_buzz_t = 0.0
+        while ctx.state.playing:
+            with wstate["lock"]:
+                cur_ear = wstate["ear"]
+                cur_mar = wstate["mar"]
+                cur_status = wstate["status"]
+                cur_fps = wstate["fps"]
+                is_drowsy = wstate["drowsy_active"]
+                is_yawn = wstate["yawn_active"]
+                new_d = wstate["new_drowsy"]
+                new_y = wstate["new_y"]
+                wstate["new_drowsy"] = False
+                wstate["new_y"] = False
+                ear_hist = list(wstate["ear_history"])
+
+            if new_d:
+                st.session_state.total_incidents += 1
+                st.session_state.drowsy_event_count += 1
+                cur_telem = get_vehicle_telemetry()
+                log_incident("DROWSY ALERT", cur_ear, "CRITICAL", cur_telem["coordinates"])
+            if new_y:
+                st.session_state.total_incidents += 1
+                cur_telem = get_vehicle_telemetry()
+                log_incident("WARNING: YAWNING", cur_mar, "WARNING", cur_telem["coordinates"])
+
+            if is_drowsy:
+                alert_badge_placeholder.markdown('<div class="alert-banner alert-red">🚨 DROWSY ALERT — ALARM ACTIVE</div>', unsafe_allow_html=True)
+                if enable_audio and not st.session_state.is_muted and (time.time() - last_buzz_t >= 1.2):
+                    last_buzz_t = time.time()
+                    with buzzer_placeholder:
+                        components.html(
+                            f"""<script>
+                            (function() {{
+                                try {{
+                                    var Ctx = window.AudioContext || window.webkitAudioContext;
+                                    if (!Ctx) return;
+                                    var ctx = window._ngAudioCtx || new Ctx();
+                                    window._ngAudioCtx = ctx;
+                                    if (ctx.state === 'suspended') ctx.resume();
+                                    var osc = ctx.createOscillator();
+                                    var gain = ctx.createGain();
+                                    osc.type = 'sawtooth';
+                                    osc.frequency.setValueAtTime(880, ctx.currentTime);
+                                    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+                                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.45);
+                                    osc.connect(gain);
+                                    gain.connect(ctx.destination);
+                                    osc.start();
+                                    osc.stop(ctx.currentTime + 0.45);
+                                }} catch (e) {{}}
+                            }})();
+                            </script><!-- {last_buzz_t} -->""",
+                            height=0,
+                        )
+            elif is_yawn:
+                buzzer_placeholder.empty()
+                alert_badge_placeholder.markdown('<div class="alert-banner alert-amber">😮 WARNING: YAWNING DETECTED</div>', unsafe_allow_html=True)
+            elif cur_status == "SEARCHING":
+                buzzer_placeholder.empty()
+                alert_badge_placeholder.markdown('<div class="alert-banner alert-amber">🔍 SEARCHING FOR DRIVER...</div>', unsafe_allow_html=True)
+            else:
+                buzzer_placeholder.empty()
+                alert_badge_placeholder.markdown('<div class="alert-banner alert-green">✅ DRIVER ATTENTIVE</div>', unsafe_allow_html=True)
+
+            chart_df = pd.DataFrame({
+                "EAR": ear_hist,
+                "Threshold": [_ear_t] * len(ear_hist),
+            })
+            chart_placeholder.line_chart(chart_df, height=230, color=["#ff1744", "#38bdf8"])
+            kpi_status.metric("Driver Status", cur_status)
+            kpi_ear.metric("Current EAR", f"{cur_ear:.3f}")
+            kpi_mar.metric("Current MAR", f"{cur_mar:.3f}")
+            kpi_incidents.metric("Total Incidents", str(st.session_state.total_incidents))
+            kpi_fps.metric("Camera FPS", f"{cur_fps:.1f}")
+
+            if st.session_state.drowsy_event_count >= 3:
+                sos_telem = get_vehicle_telemetry()
+                sos_placeholder.markdown(f"""
+                <div class="sos-banner">
+                    <h4>🚨 CRITICAL VIOLATION: EMERGENCY FLEET DISPATCH</h4>
+                    <p>Automated SOS dispatched to <strong>Fleet Manager & Emergency Services</strong> with Live Telemetry.</p>
+                    <p>📍 Driver Coordinates: <a href="{sos_telem['maps_url']}" target="_blank">{sos_telem['coordinates']}</a>
+                       &nbsp;|&nbsp; 🚗 Vehicle Speed: <strong>{sos_telem['speed']} km/h</strong>
+                       &nbsp;|&nbsp; ⚠️ Cumulative Drowsy Violations: <strong>{st.session_state.drowsy_event_count}</strong>
+                    </p>
+                </div>
+                """, unsafe_allow_html=True)
+
+            time.sleep(0.25)
         return
 
     # ──────────────────────────────────────────────────────────────────────────

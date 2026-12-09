@@ -21,8 +21,9 @@ numpy>=1.26.0
 # Analytics & plotting for academic reporting
 matplotlib>=3.8.0
 
-# Interactive Web Dashboard
+# Interactive Web Dashboard & Browser Webcam (WebRTC)
 streamlit>=1.32.0
+streamlit-webrtc>=0.47.0
 pandas>=2.0.0
 
 
