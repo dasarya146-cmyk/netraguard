@@ -68,9 +68,12 @@ if mp_face_mesh is None:
         def __init__(self, max_num_faces=1, refine_landmarks=True,
                      min_detection_confidence=0.6, min_tracking_confidence=0.6):
             self.cascade = None
+            self.eye_cascade = None
             try:
                 cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
                 self.cascade = cv2.CascadeClassifier(cascade_path)
+                eye_path = cv2.data.haarcascades + "haarcascade_eye_tree_eyeglasses.xml"
+                self.eye_cascade = cv2.CascadeClassifier(eye_path)
             except Exception:
                 pass
 
@@ -91,9 +94,25 @@ if mp_face_mesh is None:
                                 self.z = 0.0
 
                         lms = [_Pt(float(fx + fw * 0.5) / img_w, float(fy + fh * 0.5) / img_h) for _ in range(478)]
+                        lms[1]   = _Pt((fx + fw * 0.5) / img_w, (fy + fh * 0.52) / img_h)
+                        lms[152] = _Pt((fx + fw * 0.5) / img_w, (fy + fh * 0.92) / img_h)
+
+                        # Detect eye openness using Haar eye cascade on upper face ROI
+                        eyes_open = True
+                        if self.eye_cascade is not None and not self.eye_cascade.empty():
+                            roi_y1 = fy + int(fh * 0.18)
+                            roi_y2 = fy + int(fh * 0.55)
+                            eye_roi = gray[roi_y1:roi_y2, fx:fx + fw]
+                            if eye_roi.size > 0:
+                                min_sz = (max(14, fw // 10), max(14, fh // 12))
+                                eyes = self.eye_cascade.detectMultiScale(
+                                    eye_roi, scaleFactor=1.1, minNeighbors=3, minSize=min_sz
+                                )
+                                eyes_open = (len(eyes) > 0)
 
                         lex, ley = (fx + fw * 0.65) / img_w, (fy + fh * 0.38) / img_h
-                        ew, eh = (fw * 0.12) / img_w, (fh * 0.038) / img_h
+                        ew = (fw * 0.12) / img_w
+                        eh = (fh * 0.038 if eyes_open else fh * 0.010) / img_h
                         lms[362] = _Pt(lex - ew, ley)
                         lms[263] = _Pt(lex + ew, ley)
                         lms[385] = _Pt(lex - ew * 0.35, ley - eh)
@@ -859,6 +878,32 @@ def main():
     st.sidebar.markdown("---")
     st.sidebar.markdown("### 🔊 System Audio")
     enable_audio = st.sidebar.checkbox("Enable Audio Buzzer (Desktop + Browser)", value=True)
+    if st.sidebar.button("🔊 Test / Unlock Browser Audio"):
+        components.html(
+            """<script>
+            (function() {
+                try {
+                    var host = window.parent || window;
+                    var Ctx = host.AudioContext || host.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+                    if (!Ctx) return;
+                    var ctx = host._ngAudioCtx || new Ctx();
+                    host._ngAudioCtx = ctx;
+                    if (ctx.state === 'suspended') ctx.resume();
+                    var osc = ctx.createOscillator();
+                    var gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(880, ctx.currentTime);
+                    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.25);
+                } catch (e) {}
+            })();
+            </script>""",
+            height=0,
+        )
 
     if st.sidebar.button("🔇 Toggle Buzzer Mute"):
         st.session_state.is_muted = not st.session_state.is_muted
@@ -1101,10 +1146,11 @@ def main():
                             f"""<script>
                             (function() {{
                                 try {{
-                                    var Ctx = window.AudioContext || window.webkitAudioContext;
+                                    var host = window.parent || window;
+                                    var Ctx = host.AudioContext || host.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
                                     if (!Ctx) return;
-                                    var ctx = window._ngAudioCtx || new Ctx();
-                                    window._ngAudioCtx = ctx;
+                                    var ctx = host._ngAudioCtx || new Ctx();
+                                    host._ngAudioCtx = ctx;
                                     if (ctx.state === 'suspended') ctx.resume();
                                     var osc = ctx.createOscillator();
                                     var gain = ctx.createGain();
@@ -1334,10 +1380,11 @@ def main():
                             f"""<script>
                             (function() {{
                                 try {{
-                                    var Ctx = window.AudioContext || window.webkitAudioContext;
+                                    var host = window.parent || window;
+                                    var Ctx = host.AudioContext || host.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
                                     if (!Ctx) return;
-                                    var ctx = window._ngAudioCtx || new Ctx();
-                                    window._ngAudioCtx = ctx;
+                                    var ctx = host._ngAudioCtx || new Ctx();
+                                    host._ngAudioCtx = ctx;
                                     if (ctx.state === 'suspended') ctx.resume();
                                     var osc = ctx.createOscillator();
                                     var gain = ctx.createGain();
