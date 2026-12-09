@@ -30,6 +30,7 @@ try:
 except ImportError:
     pygame = None
 import streamlit as st
+import streamlit.components.v1 as components
 
 # ──────────────────────────────────────────────────────────────────────────────
 # STABLE MEDIAPIPE IMPORTS (NO ATTRIBUTE ERRORS)
@@ -264,17 +265,21 @@ st.markdown("""
     div[data-testid="stMetric"] label {
         color: #94a3b8 !important;
         font-family: 'Rajdhani', sans-serif !important;
-        font-size: 0.80rem !important;
+        font-size: 0.78rem !important;
         font-weight: 700 !important;
         text-transform: uppercase !important;
-        letter-spacing: 0.06em !important;
+        letter-spacing: 0.05em !important;
+        white-space: normal !important;
+        overflow: visible !important;
     }
     div[data-testid="stMetric"] [data-testid="stMetricValue"] {
         font-family: 'Orbitron', sans-serif !important;
-        font-size: 1.25rem !important;
+        font-size: clamp(0.85rem, 1.15vw, 1.2rem) !important;
         font-weight: 800 !important;
         color: #ff3366 !important;
-        white-space: nowrap !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        line-height: 1.2 !important;
     }
 
     /* Telemetry & Glassmorphic Cards */
@@ -630,10 +635,10 @@ def generate_simulated_driver_frame(scenario: str, frame_num: int, w: int = 640,
     lms[13]  = _SimPt(float(fc_x) / w, float(my_c - cur_mh) / h)
     lms[14]  = _SimPt(float(fc_x) / w, float(my_c + cur_mh) / h)
 
-    cv2.rectangle(frame, (int(w * 0.15), 10), (int(w * 0.85), 40), (28, 10, 18), -1)
-    cv2.rectangle(frame, (int(w * 0.15), 10), (int(w * 0.85), 40), (255, 30, 80), 1)
-    cv2.putText(frame, f"VIRTUAL SIMULATOR: {scenario_tag}", (int(w * 0.17), 30),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.44, (255, 60, 100), 1, cv2.LINE_AA)
+    cv2.rectangle(frame, (165, 16), (w - 16, 46), (28, 10, 18), -1)
+    cv2.rectangle(frame, (165, 16), (w - 16, 46), (255, 30, 80), 1)
+    cv2.putText(frame, f"VIRTUAL SIMULATOR: {scenario_tag}", (175, 36),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 60, 100), 1, cv2.LINE_AA)
 
     return frame, lms
 
@@ -688,7 +693,7 @@ def draw_3d_head_pose_and_hud(frame, landmarks, ear: float, mar: float,
                     cv2.line(frame, box_pts[j], box_pts[4 + j], box_col, 1, cv2.LINE_AA)
 
                 # 3D Depth HUD Label
-                cv2.putText(frame, "3D POSE MATRIX", (box_pts[0][0], max(16, box_pts[0][1] - 8)),
+                cv2.putText(frame, "3D POSE MATRIX", (max(16, box_pts[0][0]), max(64, box_pts[0][1] - 10)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.38, box_col, 1, cv2.LINE_AA)
     except Exception:
         pass
@@ -842,7 +847,7 @@ def main():
 
     st.sidebar.markdown("---")
     st.sidebar.markdown("### 🔊 System Audio")
-    enable_audio = st.sidebar.checkbox("Enable Pygame Buzzer", value=True)
+    enable_audio = st.sidebar.checkbox("Enable Audio Buzzer (Desktop + Browser)", value=True)
 
     if st.sidebar.button("🔇 Toggle Buzzer Mute"):
         st.session_state.is_muted = not st.session_state.is_muted
@@ -910,6 +915,7 @@ def main():
     with col_video:
         st.markdown("#### 📹 Live In-Cabin Camera Feed (3D Pose Matrix)")
         alert_badge_placeholder = st.empty()
+        buzzer_placeholder = st.empty()
         alert_badge_placeholder.markdown('<div class="alert-banner alert-green">✅ DRIVER ATTENTIVE</div>', unsafe_allow_html=True)
 
         cam_placeholder = st.empty()
@@ -980,6 +986,7 @@ def main():
     yawn_active   = False
     prev_time     = time.perf_counter()
     fps_history   = deque(maxlen=20)
+    last_browser_buzz_t = 0.0
 
     try:
         # High-FPS streaming loop
@@ -1102,14 +1109,44 @@ def main():
             # ── Push Video Frame via High-FPS Inline Base64 Data URL (EVERY FRAME)
             cam_placeholder.markdown(frame_to_html(frame), unsafe_allow_html=True)
 
-            # ── Update Alert Status Banner ────────────────────────────────────
+            # ── Update Alert Status Banner & Browser Buzzer ───────────────────
             if drowsy_active:
                 alert_badge_placeholder.markdown('<div class="alert-banner alert-red">🚨 DROWSY ALERT — ALARM ACTIVE</div>', unsafe_allow_html=True)
+                if enable_audio and not st.session_state.is_muted and (time.time() - last_browser_buzz_t >= 1.2):
+                    last_browser_buzz_t = time.time()
+                    with buzzer_placeholder:
+                        components.html(
+                            f"""<script>
+                            (function() {{
+                                try {{
+                                    var Ctx = window.AudioContext || window.webkitAudioContext;
+                                    if (!Ctx) return;
+                                    var ctx = window._ngAudioCtx || new Ctx();
+                                    window._ngAudioCtx = ctx;
+                                    if (ctx.state === 'suspended') ctx.resume();
+                                    var osc = ctx.createOscillator();
+                                    var gain = ctx.createGain();
+                                    osc.type = 'sawtooth';
+                                    osc.frequency.setValueAtTime(880, ctx.currentTime);
+                                    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+                                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.45);
+                                    osc.connect(gain);
+                                    gain.connect(ctx.destination);
+                                    osc.start();
+                                    osc.stop(ctx.currentTime + 0.45);
+                                }} catch (e) {{}}
+                            }})();
+                            </script><!-- {last_browser_buzz_t} -->""",
+                            height=0,
+                        )
             elif yawn_active:
+                buzzer_placeholder.empty()
                 alert_badge_placeholder.markdown('<div class="alert-banner alert-amber">😮 WARNING: YAWNING DETECTED</div>', unsafe_allow_html=True)
             elif status_text == "SEARCHING":
+                buzzer_placeholder.empty()
                 alert_badge_placeholder.markdown('<div class="alert-banner alert-amber">🔍 SEARCHING FOR DRIVER...</div>', unsafe_allow_html=True)
             else:
+                buzzer_placeholder.empty()
                 alert_badge_placeholder.markdown('<div class="alert-banner alert-green">✅ DRIVER ATTENTIVE</div>', unsafe_allow_html=True)
 
             # ── OPTIMIZATION: Update Line Chart & KPI Metrics Every 4 Frames ──
