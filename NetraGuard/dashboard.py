@@ -25,7 +25,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pandas as pd
-import pygame
+try:
+    import pygame
+except ImportError:
+    pygame = None
 import streamlit as st
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -382,10 +385,11 @@ class ContinuousAlarmController:
         self._playing = False
         self._ready = False
         try:
-            pygame.mixer.init(frequency=44100, size=-16, channels=1, buffer=512)
-            if self.sound_path.exists():
-                pygame.mixer.music.load(str(self.sound_path))
-                self._ready = True
+            if pygame is not None:
+                pygame.mixer.init(frequency=44100, size=-16, channels=1, buffer=512)
+                if self.sound_path.exists():
+                    pygame.mixer.music.load(str(self.sound_path))
+                    self._ready = True
         except Exception:
             pass
 

@@ -15,8 +15,8 @@ mediapipe>=0.10.14
 # Numerical computing (landmark math, array ops)
 numpy>=1.26.0
 
-# Audio alarm playback
-pygame>=2.5.2
+# Audio alarm playback (optional, local desktop only; skipped on Streamlit Cloud)
+# pygame>=2.5.2
 
 # Analytics & plotting for academic reporting
 matplotlib>=3.8.0
