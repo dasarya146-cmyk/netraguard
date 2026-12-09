@@ -5,8 +5,8 @@
 # Recommended:   Python 3.10 – 3.12
 # ──────────────────────────────────────────────────────────────────
 
-# Core computer-vision & webcam capture
-opencv-python>=4.9.0
+# Core computer-vision & webcam capture (headless for cloud/server)
+opencv-python-headless>=4.9.0
 
 # Google MediaPipe (Face Mesh 3-D landmarks)
 mediapipe>=0.10.14
